@@ -228,6 +228,18 @@ static const char *dmenucmd[] = { "rofi", "-show", "run", NULL };
 > [!IMPORTANT]
 > Recompile after any change to `nwm.h`: `make && sudo make install`
 
+### Screen Locking
+
+nwm has no built-in locker. Add a keybinding in `nwm.h`, for example:
+
+```c
+static const char *lockcmd[] = { "i3lock", "-c", "000000", NULL };
+/* in keys[]: */
+{ MODKEY|ShiftMask, XK_l, spawn, {.v = lockcmd} },
+```
+
+nwm keeps any fullscreen client (including lockers that register as `_NET_WM_STATE_FULLSCREEN`) above other windows and does not steal focus from a fullscreen client when a new window maps. Lockers that use an override-redirect window (i3lock by default) are not tracked by nwm; if popups still appear above the blocker, use a locker that grabs the X server or sets the fullscreen state.
+
 ---
 
 ## Key Bindings

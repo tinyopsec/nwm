@@ -354,10 +354,16 @@ applysizehints(C *c, int *x, int *y, int *w, int *h, int interact)
 static void
 ar(void)
 {
+	C *c;
+
 	showhide(stack);
 	if (ARR)
 		ARR();
 	restack();
+	/* Keep fullscreen clients (e.g. screen lockers) above all others. */
+	for (c = clients; c; c = c->next)
+		if (c->isfullscreen && VIS(c))
+			XRaiseWindow(display, c->win);
 	updatedesktops();
 }
 
@@ -636,6 +642,11 @@ enternotify(XEvent *e)
 
 	/* A floating window keeps focus against pointer motion over tiled ones. */
 	if (sel && sel->isfloating && !c->isfloating && ARR)
+		return;
+
+	/* In monocle all clients share one rectangle; focus-follows-mouse
+	 * only flips focus to a window stacked underneath. */
+	if (ARR == monocle)
 		return;
 
 	focus(c);
@@ -923,7 +934,7 @@ manage(Window w, XWindowAttributes *wa)
 		XMapWindow(display, w);
 	setclientstate(c, NormalState);
 
-	if (focusonopen || !sel)
+	if ((focusonopen || !sel) && !(sel && sel->isfullscreen))
 		focus(c);
 	ar();
 }
