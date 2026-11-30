@@ -42,12 +42,10 @@
 - [Configuration](#configuration)
 - [Window Rules](#window-rules)
 - [External Bars](#external-bars)
-- [How It Works](#how-it-works)
+- [How it works](#how-it-works)
 - [Contributing](#contributing)
 - [Star History](#star-history)
 - [Related](#related)
-
----
 
 ## Quick Start
 
@@ -63,8 +61,6 @@ startx
 > The default terminal is `st` and the default launcher is `dmenu_run`. Change them in `nwm.h` before compiling if you use something else (see [Configuration](#configuration)).
 >
 > For display managers, place a session file at `/usr/share/xsessions/nwm.desktop` (see [Usage](#usage)).
-
----
 
 ## Why small
 
@@ -83,8 +79,6 @@ I improved it by cutting out what I do not use: no bar, no text drawing, no extr
 | Audit surface | Minimal: window management only |
 
 No drawing, no text, no color schemes beyond three border hex values.
-
----
 
 ## Features
 
@@ -106,16 +100,12 @@ What I actually use, nothing extra:
 | OpenBSD | `pledge(2)` support; FreeBSD support is expected but not actively tested |
 | Compilation | Clean target under `gcc` or `clang` with `-std=c99 -pedantic -Wall -Wextra` |
 
----
-
 ## Screenshots
 
 <img src="https://raw.githubusercontent.com/tinyopsec/distrohop/main/assets/alpine.webp" width="49%" alt="nwm on Alpine Linux rice, my pc btw: three terminals tiled in master/stack layout">
 <img src="https://raw.githubusercontent.com/tinyopsec/distrohop/main/assets/arch.webp" width="49%" alt="nwm master/stack with browser in master and two terminals in stack">
 
 This is my setup, nothing staged. Three terminals in master/stack on the left, browser plus terminals on the right.
-
----
 
 ## Installation
 
@@ -170,8 +160,6 @@ make && sudo make install
 sudo make uninstall
 ```
 
----
-
 ## Packaging
 
 I keep the source small and portable so packaging stays downstream. Live status across repos:
@@ -179,8 +167,6 @@ I keep the source small and portable so packaging stays downstream. Live status 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/nwm.svg)](https://repology.org/project/nwm/versions)
 
 Source of truth: https://repology.org/project/nwm/versions
-
----
 
 ## Usage
 
@@ -198,8 +184,6 @@ exec nwm
 
 ### Display Managers
 
-For display managers:
-
 ```ini
 # /usr/share/xsessions/nwm.desktop
 [Desktop Entry]
@@ -209,7 +193,7 @@ Exec=nwm
 Type=Application
 ```
 
-### Terminal and Launcher
+### Terminal and launcher
 
 Defaults in `nwm.h`:
 
@@ -240,13 +224,11 @@ static const char *lockcmd[] = { "i3lock", "-c", "000000", NULL };
 
 nwm keeps any fullscreen client (including lockers that register as `_NET_WM_STATE_FULLSCREEN`) above other windows and does not steal focus from a fullscreen client when a new window maps. Lockers that use an override-redirect window (i3lock by default) are not tracked by nwm; if popups still appear above the blocker, use a locker that grabs the X server or sets the fullscreen state.
 
----
-
 ## Key Bindings
 
 The default modifier is Super (Win). To use Alt instead, change `#define MODKEY Mod4Mask` to `Mod1Mask` in `nwm.h`.
 
-### Windows and Layouts
+### Windows and layouts
 
 | Key | Action |
 |---|---|
@@ -298,8 +280,6 @@ While dragging with Mod + Button1, press Mod + 1-9 to carry the window to that t
 
 All bindings are defined in the `keys[]` and `buttons[]` arrays in `nwm.h`.
 
----
-
 ## Configuration
 
 I configure nwm by editing `nwm.h`. There is no config file, no IPC, no reload mechanism.
@@ -344,11 +324,9 @@ static const char col_sborder[] = "#59C6B5";  /* focused  */
 static const char col_uborder[] = "#c47f50";  /* urgent   */
 ```
 
----
-
 ## Window Rules
 
-Window rules are defined in `nwm.h`:
+They are defined in `nwm.h`:
 
 ```c
 static const Rule rules[] = {
@@ -369,8 +347,6 @@ Fields:
 | `isfloating` | `1` floating, `0` tiled, `-1` keep default decision |
 
 Only the first matching rule is applied. If no rule matches, `nwm` keeps its default floating decision. Dialog windows and windows that request fullscreen are made floating after the rules are applied, regardless of `isfloating`. A `tags` value with no valid tag bits is ignored.
-
----
 
 ## External Bars
 
@@ -428,9 +404,7 @@ Notes:
 - A bar that is override-redirect is simply ignored by nwm and may overlap windows; use a non-override-redirect bar or leave a margin yourself.
 - Multi-monitor is not supported (see [How It Works](#how-it-works)): the bar's strut applies to the whole X screen.
 
----
-
-## How It Works
+## How it works
 
 `nwm` manages windows through a flat client list and a parallel focus stack. The tiling algorithm divides the screen into a master area and a stack area, computing tile sizes with integer arithmetic, so there is no pixel drift across redraws. The remaining pixels are assigned to the last window in each column. Only the master width is derived from the floating-point `mfact`, which is clamped to 0.05-0.95.
 
@@ -468,8 +442,6 @@ Some behavior is intentionally explicit:
 
 It is hard to explain in words, but you can grasp the entire code structure if you spend an hour reading the code. I run nwm on my machines when I want a quiet setup, so real rough edges get fixed.
 
----
-
 ## Contributing
 
 Found a bug or a rough edge. Open an issue with steps to reproduce and your setup.
@@ -484,13 +456,9 @@ Found a bug or a rough edge. Open an issue with steps to reproduce and your setu
 
 </details>
 
----
-
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=tinyopsec/nwm&type=Date)](https://star-history.com/#tinyopsec/nwm&Date)
-
----
 
 ## Related
 
