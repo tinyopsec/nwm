@@ -1,7 +1,7 @@
 # nwm - Nano window manager
 # See LICENSE file for copyright and license details.
 
-VERSION = 1.6.5
+VERSION = 1.6.6
 
 PREFIX  = /usr/local
 BINDIR  = ${PREFIX}/bin
