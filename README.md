@@ -102,10 +102,10 @@ What I actually use, nothing extra:
 
 ## Screenshots
 
-<img src="https://raw.githubusercontent.com/tinyopsec/distrohop/main/assets/alpine.webp" width="49%" alt="nwm on Alpine Linux rice, my pc btw: three terminals tiled in master/stack layout">
-<img src="https://raw.githubusercontent.com/tinyopsec/distrohop/main/assets/arch.webp" width="49%" alt="nwm master/stack with browser in master and two terminals in stack">
+<img src="https://raw.githubusercontent.com/tinyopsec/distrohop/main/assets/alpine3.webp" width="49%" alt="nwm on Alpine Linux: a system-info terminal, htop and a wallpaper">
+<img src="https://raw.githubusercontent.com/tinyopsec/distrohop/main/assets/freebsd2.webp" width="49%" alt="nwm on FreeBSD with a tag bar, pfetch and a color picker over a winter painting">
 
-This is my setup, nothing staged. Three terminals in master/stack on the left, browser plus terminals on the right.
+This is my setup, nothing staged. Alpine on the left, FreeBSD with a tag bar on the right.
 
 ## Installation
 
