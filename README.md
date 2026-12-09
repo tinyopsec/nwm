@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/X11%20%2F%20Xlib-33ACB4?style=flat&label=display&labelColor=0E2426&logo=x.org&logoColor=33ACB4" alt="X11 / Xlib">
   <img src="https://img.shields.io/badge/make-46B9B4?style=flat&label=build&labelColor=0E2426&logo=gnu&logoColor=46B9B4" alt="make">
   <img src="https://img.shields.io/badge/AUR-59C6B5?style=flat&label=package&labelColor=0E2426&logo=archlinux&logoColor=59C6B5" alt="AUR">
-  <img src="https://img.shields.io/badge/%7E3%20MB%20RAM-6CD4B5?style=flat&label=idle&labelColor=0E2426&logo=speedtest&logoColor=6CD4B5" alt="about 3 MB RAM">
+  <img src="https://img.shields.io/badge/3--8%20MB%20RAM-6CD4B5?style=flat&label=idle&labelColor=0E2426&logo=speedtest&logoColor=6CD4B5" alt="about 3 to 8 MB RAM">
   <img src="https://img.shields.io/badge/EWMH%20%2F%20ICCCM-7EE1B5?style=flat&label=spec&labelColor=0E2426&logo=xdg&logoColor=7EE1B5" alt="EWMH / ICCCM">
 </p>
 
@@ -56,6 +56,8 @@ make && sudo make install
 echo "exec nwm" >> ~/.xinitrc
 startx
 ```
+
+If the build cannot find the X11 headers, override `X11INC` and `X11LIB` for your OS (see [Installation](#installation)).
 
 > [!NOTE]
 > The default terminal is `st` and the default launcher is `dmenu_run`. Change them in `nwm.h` before compiling if you use something else (see [Configuration](#configuration)).
@@ -299,7 +301,7 @@ I configure nwm by editing `nwm.h`. There is no config file, no IPC, no reload m
 | `mfact` | `0.5` | Master area ratio (0.05-0.95) |
 | `nmaster` | `1` | Initial number of master windows |
 | `snap` | `16` | Edge snap / float-on-drag threshold in pixels |
-| `MOTION_THROTTLE_MS` | `16` | Motion throttle in ms during move/resize; `0` disables it |
+| `MOTION_THROTTLE_MS` | `0` | Motion throttle in ms during move/resize; `0` disables it |
 | `attachbottom` | `0` | Set to `1` to append new windows at the end of the client list (tiling order). A new window still goes to the top of the focus stack |
 | `focusonopen` | `1` | Set to `0` to keep focus on the current window when a new one opens |
 | `NWM_WITH_BORDERS` | `1` | `0` removes border colors; new windows get border width `0` |

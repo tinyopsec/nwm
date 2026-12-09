@@ -176,7 +176,7 @@ static unsigned int numlockmask, sel_group, tagsel[2];
 static Cursor cursor[3];
 static Atom wmatom[WMLast], netatom[NetLast];
 static C *clients, *sel, *stack;
-static int suppress_enter; /* close fallout, see unmanage()/enternotify() */
+static Window suppress_enter; /* window whose next EnterNotify is fallout */
 static Window docks[8];
 static unsigned int ndock;
 static PT cur;
@@ -362,8 +362,10 @@ ar(void)
 	restack();
 	/* Keep fullscreen clients (e.g. screen lockers) above all others. */
 	for (c = clients; c; c = c->next)
-		if (c->isfullscreen && VIS(c))
+		if (c->isfullscreen && VIS(c) && c != sel)
 			XRaiseWindow(display, c->win);
+	if (sel && sel->isfullscreen && VIS(sel))
+		XRaiseWindow(display, sel->win);
 	updatedesktops();
 }
 
@@ -388,23 +390,28 @@ bp(XEvent *e)
 	XButtonPressedEvent *ev = &e->xbutton;
 	C *c = wintoclient(ev->window);
 
+	suppress_enter = 0;
+
 	if (c) {
 		focus(c);
 		restack();
 		click = ClkClientWin;
 	}
 
-	/*
-	 * Unfocused clients hold a synchronous grab that freezes input
-	 * until released, even if the client is gone.
-	 */
+	/* Unfocused clients hold a synchronous grab until released. Replay it. */
 	XAllowEvents(display, ReplayPointer, CurrentTime);
 
 	for (i = 0; i < LEN(buttons); i++) {
 		if (click == buttons[i].click && buttons[i].fn &&
 		    buttons[i].button == ev->button &&
-		    CLEANMASK(buttons[i].mask) == CLEANMASK(ev->state))
-			buttons[i].fn(&buttons[i].arg);
+		    CLEANMASK(buttons[i].mask) == CLEANMASK(ev->state)) {
+			A a = buttons[i].arg;
+
+			if (buttons[i].fn == movemouse || buttons[i].fn == resizemouse)
+				a.i = ev->button;
+			buttons[i].fn(&a);
+			break;
+		}
 	}
 }
 
@@ -437,6 +444,7 @@ cleanup(void)
 			XMoveWindow(display, c->win, c->x, c->y);
 		}
 		setclientstate(c, WithdrawnState);
+		XDeleteProperty(display, c->win, netatom[NetWMDesktop]);
 		free(c);
 	}
 	sel = stack = NULL;
@@ -626,12 +634,12 @@ enternotify(XEvent *e)
 	XCrossingEvent *ev = &e->xcrossing;
 	C *c;
 
-	/* A close just restored focus to the predecessor; this EnterNotify
-	 * is the close fallout, not a real pointer move. */
-	if (suppress_enter) {
+	/* Ignore only the close fallout EnterNotify for that window. */
+	if (ev->window == suppress_enter) {
 		suppress_enter = 0;
 		return;
 	}
+	suppress_enter = 0;
 	if ((ev->mode != NotifyNormal || ev->detail == NotifyInferior) &&
 	    ev->window != root)
 		return;
@@ -683,16 +691,11 @@ static void
 focusin(XEvent *e)
 {
 	C *c;
-	/*
-	 * A client re-asserting focus (modal dialog) only resyncs
-	 * selection: XSetInputFocus would echo back at full speed
-	 * (ping-pong). Reclaim only focus lost to unmanaged windows.
-	 */
+	/* Adopt client asserted focus without echoing XSetInputFocus back. */
 	if (sel && e->xfocus.window != sel->win) {
 		c = wintoclient(e->xfocus.window);
 		if (c && VIS(c)) {
-			/* Adopt like focus(), minus XSetInputFocus and
-			 * _NET_ACTIVE_WINDOW: no echo, no ping-pong. */
+			/* Adopt like focus(), minus XSetInputFocus: no echo. */
 			unfocus(sel);
 			if (c->isurgent)
 				seturgency(c, 0);
@@ -702,6 +705,11 @@ focusin(XEvent *e)
 			sel = c;
 			grabbuttons(c, 1);
 			BORDER(c, color_sel);
+			if (!c->neverfocus)
+				XChangeProperty(display, root, netatom[NetActiveWindow], XA_WINDOW, 32,
+				                PropModeReplace, (unsigned char *)&c->win, 1);
+			else
+				XDeleteProperty(display, root, netatom[NetActiveWindow]);
 		} else {
 			setfocus(sel);
 		}
@@ -832,14 +840,20 @@ incnmaster(const A *arg)
 static void
 keypress(XEvent *e)
 {
-	unsigned int i;
+	unsigned int i, lvl;
 	XKeyEvent *ev = &e->xkey;
-	KeySym sym = XkbKeycodeToKeysym(display, ev->keycode, 0, 0);
+	KeySym sym;
 
-	for (i = 0; i < LEN(keys); i++) {
-		if (keys[i].fn && sym == keys[i].key &&
-		    CLEANMASK(keys[i].mod) == CLEANMASK(ev->state))
-			keys[i].fn(&keys[i].arg);
+	suppress_enter = 0;
+	for (lvl = 0; lvl < 2; lvl++) {
+		sym = XkbKeycodeToKeysym(display, ev->keycode, 0, lvl);
+		for (i = 0; i < LEN(keys); i++) {
+			if (keys[i].fn && sym == keys[i].key &&
+			    CLEANMASK(keys[i].mod) == CLEANMASK(ev->state)) {
+				keys[i].fn(&keys[i].arg);
+				return;
+			}
+		}
 	}
 }
 
@@ -993,10 +1007,12 @@ movemouse(const A *arg)
 	XEvent ev;
 	Time last = 0;
 	C *c = sel;
+	unsigned int dragbutton = (unsigned int)arg->i;
 
-	(void)arg;
 	if (!c || c->isfullscreen)
 		return;
+	if (!dragbutton)
+		dragbutton = Button1;
 
 	restack();
 	ocx = c->x;
@@ -1053,7 +1069,7 @@ movemouse(const A *arg)
 			if (FREE(c))
 				resize(c, nx, ny, c->w, c->h, 1);
 		}
-	} while (ev.type != ButtonRelease);
+	} while (ev.type != ButtonRelease || ev.xbutton.button != dragbutton);
 
 	XUngrabPointer(display, CurrentTime);
 	if (needar)
@@ -1157,10 +1173,12 @@ resizemouse(const A *arg)
 	XEvent ev;
 	Time last = 0;
 	C *c = sel;
+	unsigned int dragbutton = (unsigned int)arg->i;
 
-	(void)arg;
 	if (!c || c->isfullscreen)
 		return;
+	if (!dragbutton)
+		dragbutton = Button3;
 
 	restack();
 	ocx = c->x;
@@ -1194,7 +1212,7 @@ resizemouse(const A *arg)
 			if (FREE(c))
 				resize(c, c->x, c->y, nw, nh, 1);
 		}
-	} while (ev.type != ButtonRelease);
+	} while (ev.type != ButtonRelease || ev.xbutton.button != dragbutton);
 
 	XWarpPointer(display, None, c->win, 0, 0, 0, 0, c->w + c->bw - 1, c->h + c->bw - 1);
 	XUngrabPointer(display, CurrentTime);
@@ -1352,7 +1370,8 @@ setfocus(C *c)
 		XSetInputFocus(display, c->win, RevertToPointerRoot, CurrentTime);
 		XChangeProperty(display, root, netatom[NetActiveWindow], XA_WINDOW, 32,
 		                PropModeReplace, (unsigned char *)&c->win, 1);
-	}
+	} else
+		XDeleteProperty(display, root, netatom[NetActiveWindow]);
 	sendevent(c, wmatom[WMTakeFocus]);
 }
 
@@ -1432,10 +1451,17 @@ setup(void)
 
 	if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
 		die("nwm: signal");
-	if (signal(SIGTERM, handleterm) == SIG_ERR ||
-	    signal(SIGINT, handleterm) == SIG_ERR ||
-	    signal(SIGHUP, handleterm) == SIG_ERR)
-		die("nwm: signal");
+	{
+		struct sigaction sa;
+
+		sa.sa_handler = handleterm;
+		sigemptyset(&sa.sa_mask);
+		sa.sa_flags = 0;
+		if (sigaction(SIGTERM, &sa, NULL) == -1 ||
+		    sigaction(SIGINT, &sa, NULL) == -1 ||
+		    sigaction(SIGHUP, &sa, NULL) == -1)
+			die("nwm: signal");
+	}
 
 	screen_w = DisplayWidth(display, scr);
 	screen_h = DisplayHeight(display, scr);
@@ -1539,6 +1565,10 @@ spawn(const A *arg)
 	char *const *cmd = (char *const *)arg->v;
 	pid_t pid;
 
+	if (!cmd || !cmd[0]) {
+		fprintf(stderr, "nwm: bad spawn command\n");
+		return;
+	}
 	pid = fork();
 	if (pid == -1) {
 		fprintf(stderr, "nwm: fork failed\n");
@@ -1678,16 +1708,15 @@ unmanage(C *c, int destroyed)
 {
 	XWindowChanges wc;
 	C *nxt = NULL;
+	int was_sel = (c == sel);
 
-	/* A focused window closed: the stack still holds what was
-	 * focused before it, so return focus there instead of to
-	 * the first visible window. */
-	if (c == sel) {
+	/* Return focus to the predecessor when a focused window closes. */
+	if (was_sel)
 		nxt = c->snext;
-		suppress_enter = 1;
-	}
 	detach(c);
 	detachstack(c);
+	if (was_sel)
+		suppress_enter = (nxt && VIS(nxt)) ? nxt->win : (sel ? sel->win : 0);
 
 	if (!destroyed) {
 		wc.border_width = c->oldbw;
