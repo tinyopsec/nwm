@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://capsule-render.vercel.app/api?type=waving&color=0E2426&height=80&section=header&text=nwm&fontSize=52&fontColor=59C6B5&fontAlignY=72&animation=fadeIn" alt="nwm header">
   <br>
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&size=14&pause=1200&color=59C6B5&center=true&vCenter=true&width=600&lines=Minimal+tiling+X11+window+manager;Small+source.+No+runtime+dependencies;Compile-time+configuration+only" alt="nwm typing">
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&size=14&pause=1200&color=59C6B5&center=true&vCenter=true&width=600&lines=Minimal+tiling+X11+window+manager;Small+source.+No+runtime+dependencies+beyond+Xlib;Compile-time+configuration+only" alt="nwm typing">
   <br>
   <img src="https://raw.githubusercontent.com/tinyopsec/assets/main/nwm/nwm.webp" style="width: 65%; height: auto;" alt="logo">
 </div>
@@ -9,7 +9,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-33ACB4?style=flat&labelColor=0E2426&logo=opensourceinitiative&logoColor=33ACB4" alt="license MIT">
   <img src="https://img.shields.io/badge/C99%20%2F%20POSIX-46B9B4?style=flat&label=lang&labelColor=0E2426&logo=c&logoColor=46B9B4" alt="C99 / POSIX">
-  <img src="https://img.shields.io/badge/%7E1900%20lines-59C6B5?style=flat&label=source&labelColor=0E2426&logo=files&logoColor=59C6B5" alt="about 1900 lines">
+  <img src="https://img.shields.io/badge/%7E2000%20lines-59C6B5?style=flat&label=source&labelColor=0E2426&logo=files&logoColor=59C6B5" alt="about 2000 lines">
   <img src="https://img.shields.io/badge/1.6.6-6CD4B5?style=flat&label=version&labelColor=0E2426&logo=tag&logoColor=6CD4B5" alt="version 1.6.6">
   &nbsp;
   <img src="https://img.shields.io/badge/Linux-7EE1B5?style=flat&labelColor=0E2426&logo=linux&logoColor=7EE1B5" alt="Linux">
@@ -49,15 +49,20 @@
 
 ## Quick Start
 
+The `Makefile` defaults to the OpenBSD X11 paths (`/usr/X11R6`); on other systems pass the paths for your OS as shown in the alternatives below.
+
 ```sh
 git clone https://github.com/tinyopsec/nwm
 cd nwm
-make && sudo make install
+make                 # OpenBSD default (/usr/X11R6)
+# Linux:            make X11INC=/usr/include/X11 X11LIB=/usr/lib
+# FreeBSD/DragonFly: make X11INC=/usr/local/include X11LIB=/usr/local/lib
+sudo make install
 echo "exec nwm" >> ~/.xinitrc
 startx
 ```
 
-If the build cannot find the X11 headers, override `X11INC` and `X11LIB` for your OS (see [Installation](#installation)).
+See [Installation](#installation) for the other BSD paths.
 
 > [!NOTE]
 > The default terminal is `st` and the default launcher is `dmenu_run`. Change them in `nwm.h` before compiling if you use something else (see [Configuration](#configuration)).
@@ -70,7 +75,7 @@ I improved it by cutting out what I do not use: no bar, no text drawing, no extr
 
 | Area | nwm |
 |---|---|
-| Lines of code | ~1900 (fits in one reading session) |
+| Lines of code | ~2000 (fits in one reading session) |
 | RAM at idle | ~3-8 MB on my PC |
 | Tiling arithmetic | Integer division, remainder assigned to the last window |
 | Gap support | Built in via `gappx` |
@@ -116,6 +121,8 @@ This is my setup, nothing staged. Alpine on the left, FreeBSD with a tag bar on 
 You need a C compiler (`gcc` or `clang`) and Xlib headers. Install them with your system package manager. No runtime dependencies beyond Xlib.
 
 ### From Source
+
+The `Makefile` defaults to the OpenBSD X11 paths; on other systems add the `X11INC`/`X11LIB` overrides for your OS (see Quick Start and the BSD note below).
 
 ```sh
 git clone --depth 1 https://github.com/tinyopsec/nwm
@@ -451,7 +458,7 @@ Found a bug or a rough edge. Open an issue with steps to reproduce and your setu
 <details>
 <summary>Code requirements</summary>
 
-- No external dependencies
+- No external dependencies beyond Xlib
 - No over-abstraction or wrapper layers
 - Compiles clean: `gcc -std=c99 -pedantic -Wall -Wextra`
 - Optional features behind `#ifdef` or compile-time constants are considered. Core event loop changes are reviewed carefully.
