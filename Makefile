@@ -1,7 +1,7 @@
 # nwm - Nano window manager
 # See LICENSE file for copyright and license details.
 
-VERSION = 1.6.6
+VERSION = 1.6.7
 
 PREFIX  = /usr/local
 BINDIR  = ${PREFIX}/bin
@@ -26,17 +26,14 @@ X11LIB  = /usr/X11R6/lib
 INCS     = -I${X11INC}
 LIBS     = -L${X11LIB} -lX11
 
-CPPFLAGS = -D_DEFAULT_SOURCE -D_BSD_SOURCE -D_POSIX_C_SOURCE=200809L \
-           -DVERSION=\"${VERSION}\"
-CFLAGS   = -std=c99 -pedantic -Wall -Wextra \
-           -Wstrict-prototypes -Wmissing-prototypes -Wshadow \
-           -fno-common -O2 -flto ${INCS} ${CPPFLAGS}
+CPPFLAGS = -D_DEFAULT_SOURCE -D_BSD_SOURCE -DVERSION=\"${VERSION}\"
+WARNFLAGS = -std=c99 -pedantic -Wall -Wextra \
+            -Wstrict-prototypes -Wmissing-prototypes -Wshadow -fno-common
+CFLAGS   = ${WARNFLAGS} -O2 -flto ${INCS} ${CPPFLAGS}
 LDFLAGS  = -flto ${LIBS}
 
 # Debug: make debug
-DBGFLAGS = -std=c99 -pedantic -Wall -Wextra \
-           -Wstrict-prototypes -Wmissing-prototypes -Wshadow \
-           -fno-common -g -O0 ${INCS} ${CPPFLAGS}
+DBGFLAGS = ${WARNFLAGS} -g -O0 ${INCS} ${CPPFLAGS}
 
 CC ?= cc
 
@@ -48,7 +45,7 @@ all: nwm
 .c.o:
 	${CC} -c ${CFLAGS} $<
 
-${OBJ}: nwm.h
+${OBJ}: nwm.h Makefile
 
 nwm: ${OBJ}
 	${CC} -o $@ ${OBJ} ${LDFLAGS}

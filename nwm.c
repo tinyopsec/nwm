@@ -30,7 +30,7 @@ int pledge(const char *, const char *);
 #define TM              ((1u << LEN(tags)) - 1)
 #define MAX(a,b)        ((a) > (b) ? (a) : (b))
 #define MIN(a,b)        ((a) < (b) ? (a) : (b))
-#define ARR             (cur.lt[cur.li]->ar)             /* current layout, NULL = floating */
+#define ARR             (cur.lt[cur.li]->fn)             /* current layout, NULL = floating */
 #define FREE(c)         ((c)->isfloating || !ARR)        /* positioned by the user, not by the layout */
 #define CYCLE(c)        (VIS(c) && !(ARR && (c)->isfloating))
 /* MOTION_THROTTLE_MS is configured in nwm.h (0 disables throttling). */
@@ -38,7 +38,7 @@ int pledge(const char *, const char *);
 typedef union { int i; unsigned int ui; float f; const void *v; } A;
 typedef struct { unsigned int click, mask, button; void (*fn)(const A *); A arg; } B;
 typedef struct { unsigned int mod; KeySym key; void (*fn)(const A *); A arg; } K;
-typedef struct { void (*ar)(void); } L;
+typedef struct { void (*fn)(void); } L;
 typedef struct C C;
 typedef struct {
 	const char *class, *instance, *title;
@@ -84,7 +84,7 @@ static void detach(C *);
 static void detachstack(C *);
 static unsigned int dockidx(Window);
 static void enternotify(XEvent *);
-static void focus(C *);
+static void focus(C *, int);
 static void focusin(XEvent *);
 static void focusnext(const A *);
 static long getstate(Window);
@@ -114,7 +114,7 @@ static void scan(void);
 static void sendconfigure(C *);
 static int sendevent(C *, Atom);
 static void setclientstate(C *, long);
-static void setfocus(C *);
+static void setfocus(C *, int);
 static void setfullscreen(C *, int);
 static void setlayout(const A *);
 static void setmasterfact(const A *);
@@ -155,7 +155,7 @@ typedef char nwm_tags_range[(LEN(tags) >= 1 && LEN(tags) < 32) ? 1 : -1];
 typedef char nwm_layouts_any[(LEN(layouts) >= 1) ? 1 : -1];
 
 #if NWM_WITH_GAPS
-#define GAP() (gappx)
+#define GAP() (MIN((int)gappx, MIN(ww, wh) / 2))
 #else
 #define GAP() 0
 #endif
@@ -181,7 +181,7 @@ static Window docks[8];
 static unsigned int ndock;
 static PT cur;
 
-static void (*handler[LASTEvent])(XEvent *) = {
+static void (*const handler[LASTEvent])(XEvent *) = {
 	[ButtonPress]      = bp,
 	[ClientMessage]    = clientmsg,
 	[ConfigureNotify]  = configurenotify,
@@ -278,8 +278,7 @@ applyrules(C *c)
 		    (!r->instance || (ch.res_name && !strcmp(ch.res_name, r->instance))) &&
 		    (!r->title || (name && strstr(name, r->title)))) {
 			floating = r->isfloating;
-			if (r->tags & TM)
-				c->tags = r->tags & TM;
+			if (r->tags & TM) c->tags = r->tags & TM;
 			break;
 		}
 	}
@@ -298,23 +297,14 @@ applysizehints(C *c, int *x, int *y, int *w, int *h, int interact)
 	*w = MAX(1, *w);
 	*h = MAX(1, *h);
 
-	if (interact) {
-		if (*x > screen_w)
-			*x = screen_w - (*w + bw2);
-		if (*x + *w + bw2 < 0)
-			*x = 0;
-		if (*y + *h + bw2 < 0)
-			*y = 0;
-	} else {
-		if (*x >= screen_w)
-			*x = screen_w - (*w + bw2);
-		if (*y >= screen_h)
-			*y = screen_h - (*h + bw2);
-		if (*x + *w + bw2 <= 0)
-			*x = 0;
-		if (*y + *h + bw2 <= 0)
-			*y = 0;
-	}
+	if (*x > screen_w - !interact)
+		*x = screen_w - (*w + bw2);
+	if (*y > screen_h - !interact)
+		*y = screen_h - (*h + bw2);
+	if (*x + *w + bw2 < !interact)
+		*x = 0;
+	if (*y + *h + bw2 < !interact)
+		*y = 0;
 
 	if (FREE(c)) {
 		if (!c->hintsvalid)
@@ -393,7 +383,7 @@ bp(XEvent *e)
 	suppress_enter = 0;
 
 	if (c) {
-		focus(c);
+		focus(c, 1);
 		restack();
 		click = ClkClientWin;
 	}
@@ -429,7 +419,6 @@ cleanup(void)
 {
 	unsigned int i;
 	C *c;
-	XWindowChanges wc;
 
 	/* Bring every window back on screen, including hidden ones. */
 	while ((c = clients)) {
@@ -439,8 +428,7 @@ cleanup(void)
 			c->bw = c->oldbw;
 			resizeclient(c, c->oldx, c->oldy, c->oldw, c->oldh);
 		} else {
-			wc.border_width = c->oldbw;
-			XConfigureWindow(display, c->win, CWBorderWidth, &wc);
+			XSetWindowBorderWidth(display, c->win, c->oldbw);
 			XMoveWindow(display, c->win, c->x, c->y);
 		}
 		setclientstate(c, WithdrawnState);
@@ -450,18 +438,10 @@ cleanup(void)
 	sel = stack = NULL;
 
 	XUngrabKey(display, AnyKey, AnyModifier, root);
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < LEN(cursor); i++)
 		XFreeCursor(display, cursor[i]);
-	XDeleteProperty(display, root, netatom[NetClientList]);
-	XDeleteProperty(display, root, netatom[NetActiveWindow]);
-	XDeleteProperty(display, root, netatom[NetSupported]);
-	XDeleteProperty(display, root, netatom[NetWMCheck]);
-	XDeleteProperty(display, root, netatom[NetNumberOfDesktops]);
-	XDeleteProperty(display, root, netatom[NetCurrentDesktop]);
-	XDeleteProperty(display, root, netatom[NetDesktopNames]);
-	XDeleteProperty(display, root, netatom[NetWorkarea]);
-	XDeleteProperty(display, root, netatom[NetDesktopGeometry]);
-	XDeleteProperty(display, root, netatom[NetDesktopViewport]);
+	for (i = 0; i < NetLast; i++)
+		XDeleteProperty(display, root, netatom[i]);
 	XDestroyWindow(display, wmcheck_win);
 	XSync(display, False);
 	XSetInputFocus(display, PointerRoot, RevertToPointerRoot, CurrentTime);
@@ -556,23 +536,21 @@ configurerequest(XEvent *e)
 
 	/* Border width and fullscreen geometry belong to nwm, not to the client. */
 	if (!c->isfullscreen && FREE(c)) {
-		int x = c->x, y = c->y, w = c->w, h = c->h;
+		int x = c->x, y = c->y, w = c->w, h = c->h, changed;
 
 		if (ev->value_mask & CWX) x = ev->x;
 		if (ev->value_mask & CWY) y = ev->y;
 		if (ev->value_mask & CWWidth) w = ev->width;
 		if (ev->value_mask & CWHeight) h = ev->height;
 
+		changed = applysizehints(c, &x, &y, &w, &h, 0);
 		if (VIS(c)) {
-			/* A denied request needs a synthetic ack, else the client
-			 * retries forever (storm = flicker). A granted one gets the
-			 * server's real ConfigureNotify. */
-			if (!(applysizehints(c, &x, &y, &w, &h, 0) &&
-			      resizeclient(c, x, y, w, h)))
+			/* Denied requests need a synthetic ack; granted ones get
+			 * the server's real ConfigureNotify. */
+			if (!(changed && resizeclient(c, x, y, w, h)))
 				sendconfigure(c);
 			return;
 		}
-		applysizehints(c, &x, &y, &w, &h, 0);
 		c->x = x; c->y = y; c->w = w; c->h = h;
 	}
 	sendconfigure(c);
@@ -603,18 +581,16 @@ detach(C *c)
 static void
 detachstack(C *c)
 {
-	C **pp, *t;
+	C **pp;
 
 	for (pp = &stack; *pp && *pp != c; pp = &(*pp)->snext)
 		;
 	if (*pp)
 		*pp = c->snext;
 
-	if (c == sel) {
-		for (t = stack; t && !VIS(t); t = t->snext)
+	if (c == sel)
+		for (sel = stack; sel && !VIS(sel); sel = sel->snext)
 			;
-		sel = t;
-	}
 }
 
 /* Position of w in docks[]; ndock if it is not a known dock. */
@@ -657,12 +633,12 @@ enternotify(XEvent *e)
 	if (ARR == monocle)
 		return;
 
-	focus(c);
+	focus(c, 1);
 	restack();
 }
 
 static void
-focus(C *c)
+focus(C *c, int echo)
 {
 	if (!c || !VIS(c))
 		for (c = stack; c && !VIS(c); c = c->snext)
@@ -679,7 +655,7 @@ focus(C *c)
 		stack = c;
 		grabbuttons(c, 1);
 		BORDER(c, color_sel);
-		setfocus(c);
+		setfocus(c, echo);
 	} else {
 		XSetInputFocus(display, root, RevertToPointerRoot, CurrentTime);
 		XDeleteProperty(display, root, netatom[NetActiveWindow]);
@@ -691,28 +667,13 @@ static void
 focusin(XEvent *e)
 {
 	C *c;
-	/* Adopt client asserted focus without echoing XSetInputFocus back. */
+
 	if (sel && e->xfocus.window != sel->win) {
 		c = wintoclient(e->xfocus.window);
-		if (c && VIS(c)) {
-			/* Adopt like focus(), minus XSetInputFocus: no echo. */
-			unfocus(sel);
-			if (c->isurgent)
-				seturgency(c, 0);
-			detachstack(c);
-			c->snext = stack;
-			stack = c;
-			sel = c;
-			grabbuttons(c, 1);
-			BORDER(c, color_sel);
-			if (!c->neverfocus)
-				XChangeProperty(display, root, netatom[NetActiveWindow], XA_WINDOW, 32,
-				                PropModeReplace, (unsigned char *)&c->win, 1);
-			else
-				XDeleteProperty(display, root, netatom[NetActiveWindow]);
-		} else {
-			setfocus(sel);
-		}
+		if (c && VIS(c))
+			focus(c, 0);
+		else
+			setfocus(sel, 1);
 	}
 }
 
@@ -731,7 +692,7 @@ focusnext(const A *arg)
 			for (c = clients; c && !CYCLE(c); c = c->next)
 				;
 	} else {
-		for (i = clients; i != sel; i = i->next)
+		for (i = clients; i && i != sel; i = i->next)
 			if (CYCLE(i))
 				c = i;
 		if (!c)
@@ -741,7 +702,7 @@ focusnext(const A *arg)
 	}
 
 	if (c && c != sel) {
-		focus(c);
+		focus(c, 1);
 		restack();
 	}
 }
@@ -791,14 +752,10 @@ static void
 grabkeys(void)
 {
 	unsigned int i, j;
-	unsigned int mods[4];
 	KeyCode code;
 
 	updatenumlockmask();
-	mods[0] = 0;
-	mods[1] = LockMask;
-	mods[2] = numlockmask;
-	mods[3] = numlockmask | LockMask;
+	unsigned int mods[] = { 0, LockMask, numlockmask, numlockmask | LockMask };
 
 	XUngrabKey(display, AnyKey, AnyModifier, root);
 	for (i = 0; i < LEN(keys); i++) {
@@ -877,7 +834,6 @@ manage(Window w, XWindowAttributes *wa)
 {
 	C *c, *t;
 	Window trans = None;
-	XWindowChanges wc;
 	int rule_floating;
 
 	/* Docks (panels) are not clients: map them, their struts shrink the work area. */
@@ -913,13 +869,11 @@ manage(Window w, XWindowAttributes *wa)
 	c->x = MAX(MIN(c->x, wx + ww - W(c)), wx);
 	c->y = MAX(MIN(c->y, wy + wh - H(c)), wy);
 
-	wc.border_width = c->bw;
-	XConfigureWindow(display, w, CWBorderWidth, &wc);
-	BORDER(c, color_norm);
+	XSetWindowBorderWidth(display, w, c->bw);
+	BORDER(c, c->isurgent ? color_urg : color_norm);
 
-	c->isfloating = c->oldstate = (trans != None) || c->isfixed;
-	if (rule_floating >= 0)
-		c->isfloating = c->oldstate = rule_floating;
+	c->isfloating = c->oldstate = rule_floating >= 0 ? rule_floating :
+		(trans != None) || c->isfixed;
 	updatewindowtype(c);
 
 	/* Floating windows are normalized now; fullscreen was set by
@@ -949,7 +903,7 @@ manage(Window w, XWindowAttributes *wa)
 	setclientstate(c, NormalState);
 
 	if ((focusonopen || !sel) && !(sel && sel->isfullscreen))
-		focus(c);
+		focus(c, 1);
 	ar();
 }
 
@@ -985,7 +939,7 @@ static void
 monocle(void)
 {
 	C *c;
-	int gap = MIN((int)GAP(), MIN(ww, wh) / 2);
+	int gap = GAP();
 
 	for (c = nexttiled(clients); c; c = nexttiled(c->next)) {
 		/* No notify without a change: the client already got the real
@@ -1001,7 +955,7 @@ static void
 movemouse(const A *arg)
 {
 	int x, y, ocx, ocy, nx, ny, di, needar = 0;
-	unsigned int dui, i;
+	unsigned int dui, i, lvl;
 	KeySym sym;
 	Window dw;
 	XEvent ev;
@@ -1030,20 +984,23 @@ movemouse(const A *arg)
 		if (ev.type == ConfigureRequest || ev.type == MapRequest) {
 			handler[ev.type](&ev);
 		} else if (ev.type == KeyPress) {
-			/* A tag key mid-drag carries the window to that tag; the drag goes on. */
-			sym = XkbKeycodeToKeysym(display, ev.xkey.keycode, 0, 0);
-			for (i = 0; i < LEN(keys); i++) {
-				if (keys[i].fn != view || !(keys[i].arg.ui & TM) ||
-				    sym != keys[i].key ||
-				    CLEANMASK(keys[i].mod) != CLEANMASK(ev.xkey.state))
-					continue;
-				c->tags = keys[i].arg.ui & TM;
-				view(&keys[i].arg);
-				if (XQueryPointer(display, root, &dw, &dw, &x, &y, &di, &di, &dui)) {
+			for (lvl = 0; lvl < 2; lvl++) {
+				sym = XkbKeycodeToKeysym(display, ev.xkey.keycode, 0, lvl);
+				for (i = 0; i < LEN(keys); i++) {
+					if (keys[i].fn != view || !(keys[i].arg.ui & TM) ||
+					    sym != keys[i].key ||
+					    CLEANMASK(keys[i].mod) != CLEANMASK(ev.xkey.state))
+						continue;
+					c->tags = keys[i].arg.ui & TM;
+					view(&keys[i].arg);
 					ocx = c->x;
 					ocy = c->y;
+					x = ev.xkey.x_root;
+					y = ev.xkey.y_root;
+					break;
 				}
-				break;
+				if (i < LEN(keys))
+					break;
 			}
 		} else if (ev.type == MotionNotify) {
 			if (MOTION_THROTTLE_MS > 0 && ev.xmotion.time - last <= MOTION_THROTTLE_MS)
@@ -1062,10 +1019,8 @@ movemouse(const A *arg)
 				ny = wy + wh - H(c);
 
 			if (!c->isfloating && ARR &&
-			    (abs(nx - ocx) > (int)snap || abs(ny - ocy) > (int)snap)) {
-				c->isfloating = c->oldstate = 1;
-				needar = 1;
-			}
+			    (abs(nx - ocx) > (int)snap || abs(ny - ocy) > (int)snap))
+				c->isfloating = c->oldstate = needar = 1;
 			if (FREE(c))
 				resize(c, nx, ny, c->w, c->h, 1);
 		}
@@ -1090,7 +1045,7 @@ pop(C *c)
 	detach(c);
 	c->next = clients;
 	clients = c;
-	focus(c);
+	focus(c, 1);
 	ar();
 }
 
@@ -1205,10 +1160,8 @@ resizemouse(const A *arg)
 			nh = MAX(ev.xmotion.y - ocy - (c->bw << 1) + 1, 1);
 
 			if (!c->isfloating && ARR &&
-			    (abs(nw - ocw) > (int)snap || abs(nh - och) > (int)snap)) {
-				c->isfloating = c->oldstate = 1;
-				needar = 1;
-			}
+			    (abs(nw - ocw) > (int)snap || abs(nh - och) > (int)snap))
+				c->isfloating = c->oldstate = needar = 1;
 			if (FREE(c))
 				resize(c, c->x, c->y, nw, nh, 1);
 		}
@@ -1256,8 +1209,8 @@ restack(void)
 			same = 0;
 	}
 	if (same) {
+		wc.stack_mode = Below;
 		if (f) {
-			wc.stack_mode = Below;
 			wc.sibling = f->win;
 			XConfigureWindow(display, sel->win,
 			                 CWSibling | CWStackMode, &wc);
@@ -1266,7 +1219,6 @@ restack(void)
 		} else {
 			return;
 		}
-		wc.stack_mode = Below;
 		wc.sibling = sel->win;
 		for (c = stack; c; c = c->snext)
 			if (c != sel && VIS(c) && !c->isfloating)
@@ -1364,15 +1316,17 @@ setclientstate(C *c, long state)
 }
 
 static void
-setfocus(C *c)
+setfocus(C *c, int echo)
 {
 	if (!c->neverfocus) {
-		XSetInputFocus(display, c->win, RevertToPointerRoot, CurrentTime);
+		if (echo)
+			XSetInputFocus(display, c->win, RevertToPointerRoot, CurrentTime);
 		XChangeProperty(display, root, netatom[NetActiveWindow], XA_WINDOW, 32,
 		                PropModeReplace, (unsigned char *)&c->win, 1);
 	} else
 		XDeleteProperty(display, root, netatom[NetActiveWindow]);
-	sendevent(c, wmatom[WMTakeFocus]);
+	if (echo)
+		sendevent(c, wmatom[WMTakeFocus]);
 }
 
 static void
@@ -1386,17 +1340,13 @@ setfullscreen(C *c, int fs)
 	                fs);
 	c->isfullscreen = fs;
 
-	if (fs) {
+	if (fs)
 		c->oldstate = c->isfloating;
-		c->bw = 0;
-		c->isfloating = 1;
-		resizeclient(c, 0, 0, screen_w, screen_h);
-		XRaiseWindow(display, c->win);
-	} else {
-		c->isfloating = c->oldstate;
-		c->bw = DEFAULT_BORDERPX;
-		resizeclient(c, c->oldx, c->oldy, c->oldw, c->oldh);
-	}
+	c->isfloating = fs ? 1 : c->oldstate;
+	c->bw = fs ? 0 : DEFAULT_BORDERPX;
+	c->hidden = 1;
+	resizeclient(c, fs ? 0 : c->oldx, fs ? 0 : c->oldy,
+	             fs ? screen_w : c->oldw, fs ? screen_h : c->oldh);
 	ar(); /* also hides the window again if its tag is not visible */
 }
 
@@ -1448,20 +1398,16 @@ setup(void)
 	unsigned int i;
 	long nd = LEN(tags), geo[2];
 	int scr = DefaultScreen(display);
+	struct sigaction sa;
 
-	if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
+	sa.sa_handler = handleterm;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+	if (signal(SIGCHLD, SIG_IGN) == SIG_ERR ||
+	    sigaction(SIGTERM, &sa, NULL) == -1 ||
+	    sigaction(SIGINT, &sa, NULL) == -1 ||
+	    sigaction(SIGHUP, &sa, NULL) == -1)
 		die("nwm: signal");
-	{
-		struct sigaction sa;
-
-		sa.sa_handler = handleterm;
-		sigemptyset(&sa.sa_mask);
-		sa.sa_flags = 0;
-		if (sigaction(SIGTERM, &sa, NULL) == -1 ||
-		    sigaction(SIGINT, &sa, NULL) == -1 ||
-		    sigaction(SIGHUP, &sa, NULL) == -1)
-			die("nwm: signal");
-	}
 
 	screen_w = DisplayWidth(display, scr);
 	screen_h = DisplayHeight(display, scr);
@@ -1521,7 +1467,7 @@ setup(void)
 	                ButtonPressMask | EnterWindowMask |
 	                StructureNotifyMask | PropertyChangeMask;
 	XChangeWindowAttributes(display, root, CWEventMask | CWCursor, &wa);
-	focus(NULL);
+	focus(NULL, 1);
 }
 
 static void
@@ -1530,7 +1476,7 @@ seturgency(C *c, int urg)
 	XWMHints *wm;
 
 	c->isurgent = urg;
-	BORDER(c, urg ? color_urg : (c == sel ? color_sel : color_norm));
+	BORDER(c, c->isurgent ? color_urg : (c == sel ? color_sel : color_norm));
 
 	if (!(wm = XGetWMHints(display, c->win)))
 		return;
@@ -1592,7 +1538,7 @@ tag(const A *arg)
 {
 	if (sel && (arg->ui & TM)) {
 		sel->tags = arg->ui & TM;
-		focus(NULL);
+		focus(NULL, 1);
 		ar();
 	}
 }
@@ -1602,7 +1548,7 @@ static C *
 col(C *c, unsigned int n, int x, int w)
 {
 	unsigned int i;
-	int gap = MIN((int)GAP(), MIN(ww, wh) / 2);
+	int gap = GAP();
 	int y = wy + gap, h, rem = MAX(1, wh - (int)(n + 1) * gap);
 
 	for (i = 0; c && i < n; c = nexttiled(c->next), i++) {
@@ -1619,7 +1565,7 @@ tile(void)
 {
 	C *c;
 	unsigned int n, nm, ns;
-	int gap = MIN((int)GAP(), MIN(ww, wh) / 2), mw;
+	int gap = GAP(), mw;
 
 	for (n = 0, c = nexttiled(clients); c; c = nexttiled(c->next))
 		n++;
@@ -1631,9 +1577,8 @@ tile(void)
 	mw = MAX(1, (nm && ns) ? (int)((ww - 3 * gap) * cur.mf) : ww - 2 * gap);
 
 	c = col(nexttiled(clients), nm, wx + gap, mw);
-	if (ns)
-		col(c, ns, wx + (nm ? mw + 2 * gap : gap),
-		    MAX(1, ww - (nm ? mw + 3 * gap : 2 * gap)));
+	col(c, ns, wx + (nm ? mw + 2 * gap : gap),
+	    MAX(1, ww - (nm ? mw + 3 * gap : 2 * gap)));
 }
 
 static void
@@ -1644,8 +1589,7 @@ togglefloating(const A *arg)
 	if (!sel || sel->isfullscreen)
 		return;
 
-	sel->isfloating = !sel->isfloating || sel->isfixed;
-	sel->oldstate = sel->isfloating;
+	sel->isfloating = sel->oldstate = !sel->isfloating || sel->isfixed;
 	if (sel->isfloating)
 		resize(sel, sel->x, sel->y, sel->w, sel->h, 0);
 	ar();
@@ -1662,27 +1606,20 @@ togglefullscreen(const A *arg)
 static void
 toggletag(const A *arg)
 {
-	unsigned int t;
+	A a = { 0 };
 
-	if (!sel || !(t = sel->tags ^ (arg->ui & TM)))
+	if (!sel || !(a.ui = sel->tags ^ (arg->ui & TM)))
 		return;
-	sel->tags = t;
-	focus(NULL);
-	ar();
+	tag(&a);
 }
 
 static void
 toggleview(const A *arg)
 {
-	unsigned int m = tagsel[sel_group] ^ (arg->ui & TM);
+	A a = { .ui = tagsel[sel_group] ^ (arg->ui & TM) };
 
-	if (!m)
-		return;
-	sel_group ^= 1;
-	tagsel[sel_group] = m;
-	ptload();
-	focus(NULL);
-	ar();
+	if (a.ui)
+		view(&a);
 }
 
 static void
@@ -1706,7 +1643,6 @@ undock(Window w)
 static void
 unmanage(C *c, int destroyed)
 {
-	XWindowChanges wc;
 	C *nxt = NULL;
 	int was_sel = (c == sel);
 
@@ -1719,10 +1655,9 @@ unmanage(C *c, int destroyed)
 		suppress_enter = (nxt && VIS(nxt)) ? nxt->win : (sel ? sel->win : 0);
 
 	if (!destroyed) {
-		wc.border_width = c->oldbw;
 		XGrabServer(display); /* avoid races with the client */
 		XSelectInput(display, c->win, NoEventMask);
-		XConfigureWindow(display, c->win, CWBorderWidth, &wc);
+		XSetWindowBorderWidth(display, c->win, c->oldbw);
 		XUngrabButton(display, AnyButton, AnyModifier, c->win);
 		setclientstate(c, WithdrawnState);
 		XSync(display, False);
@@ -1730,7 +1665,8 @@ unmanage(C *c, int destroyed)
 	}
 
 	free(c);
-	focus(nxt);
+	if (was_sel || !sel)
+		focus(nxt, 1);
 	updateclientlist();
 	ar();
 }
@@ -1813,8 +1749,8 @@ updatesizehints(C *c)
 
 	c->basew = (sz.flags & PBaseSize) ? sz.base_width  : (sz.flags & PMinSize) ? sz.min_width  : 0;
 	c->baseh = (sz.flags & PBaseSize) ? sz.base_height : (sz.flags & PMinSize) ? sz.min_height : 0;
-	c->incw  = (sz.flags & PResizeInc) ? sz.width_inc  : 0;
-	c->inch  = (sz.flags & PResizeInc) ? sz.height_inc : 0;
+	c->incw  = (sz.flags & PResizeInc && sz.width_inc > 0) ? sz.width_inc : 0;
+	c->inch  = (sz.flags & PResizeInc && sz.height_inc > 0) ? sz.height_inc : 0;
 	c->maxw  = (sz.flags & PMaxSize)   ? sz.max_width  : 0;
 	c->maxh  = (sz.flags & PMaxSize)   ? sz.max_height : 0;
 	c->minw  = (sz.flags & PMinSize)   ? sz.min_width  : c->basew;
@@ -1852,10 +1788,8 @@ updatewmhints(C *c)
 	if (c == sel && (wm->flags & XUrgencyHint)) {
 		wm->flags &= ~XUrgencyHint;
 		XSetWMHints(display, c->win, wm);
-		c->isurgent = 0;
-	} else {
-		c->isurgent = !!(wm->flags & XUrgencyHint);
 	}
+	c->isurgent = !!(wm->flags & XUrgencyHint);
 	c->neverfocus = !!(wm->flags & InputHint) && !wm->input;
 	XFree(wm);
 }
@@ -1896,12 +1830,9 @@ updateworkarea(void)
 		return;
 
 	wx = x; wy = y; ww = w; wh = h;
-	for (i = 0; i < LEN(tags); i++) {
-		wa[4 * i] = x;
-		wa[4 * i + 1] = y;
-		wa[4 * i + 2] = w;
-		wa[4 * i + 3] = h;
-	}
+	wa[0] = x; wa[1] = y; wa[2] = w; wa[3] = h;
+	for (i = 1; i < LEN(tags); i++)
+		memcpy(&wa[4 * i], wa, sizeof(wa[0]) * 4);
 	XChangeProperty(display, root, netatom[NetWorkarea], XA_CARDINAL, 32,
 	                PropModeReplace, (unsigned char *)wa, 4 * LEN(tags));
 	ar();
@@ -1922,7 +1853,7 @@ view(const A *arg)
 	if (m)
 		tagsel[sel_group] = m;
 	ptload();
-	focus(NULL);
+	focus(NULL, 1);
 	ar();
 }
 
